@@ -3963,7 +3963,7 @@
         {
           "version": "1.0.0",
           "path": "plugins/tasks/querit/1.0.0/plugin.js",
-          "sha256": "59ca7e3695ede59ca13845e4f543dee2b3f09286615b08b00112af82e78fdd24",
+          "sha256": "2d808e8f6fa2e59e0176ffe324b60854e8e803b6aa27a7d2fd8a9f84246c756e",
           "minApiVersion": 1,
           "kind": "task",
           "baseUrl": "https://api.querit.ai",
