@@ -93,12 +93,13 @@ export const native = {
 export function buildSubmitRequest(ctx) {
   const op = operation(ctx);
   validate(op, ctx.requestBody);
-  if (!/^https:\/\/api\.querit\.ai\/?$/.test(ctx.baseUrl) || !ctx.authHeader) {
+  const key = (ctx.authHeader || "").trim().replace(/^Bearer(?:\s+|$)/i, "").trim();
+  if (!/^https:\/\/api\.querit\.ai\/?$/.test(ctx.baseUrl) || !key || /\s/.test(key)) {
     throw new Error("Configure the Querit HTTPS base URL and channel key");
   }
   return {
     method:"POST", url:"https://api.querit.ai/v1/" + op,
-    headers:{"Content-Type":"application/json", Authorization:ctx.authHeader},
+    headers:{"Content-Type":"application/json", Authorization:"Bearer " + key},
     body:ctx.requestBody
   };
 }
