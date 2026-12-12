@@ -3911,6 +3911,81 @@
       ]
     },
     {
+      "key": "querit",
+      "name": "Querit",
+      "icon": "text:Q",
+      "website": "https://querit.ai",
+      "description": {
+        "en": "Steerable web search and batch page extraction for AI agents",
+        "zh": "面向 AI Agent 的可控网页搜索与批量正文提取"
+      },
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/querit/v1/search",
+          "type": "submit",
+          "action": "search",
+          "decode": "search",
+          "render": "reply",
+          "retainResult": false
+        },
+        {
+          "method": "POST",
+          "path": "/querit/v1/contents",
+          "type": "submit",
+          "action": "contents",
+          "decode": "contents",
+          "render": "reply",
+          "retainResult": false
+        }
+      ],
+      "usageSchema": {
+        "units": {
+          "type": "number",
+          "unit": "count",
+          "description": {
+            "en": "Unit price per search or successfully fetched page",
+            "zh": "每次搜索或每个成功获取页面的单价"
+          }
+        }
+      },
+      "usageExamples": null,
+      "usageProfiles": null,
+      "models": [
+        "querit-search",
+        "querit-contents"
+      ],
+      "task": true,
+      "provider": false,
+      "transform": false,
+      "latest": "1.0.0",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "path": "plugins/tasks/querit/1.0.0/plugin.js",
+          "sha256": "59ca7e3695ede59ca13845e4f543dee2b3f09286615b08b00112af82e78fdd24",
+          "minApiVersion": 1,
+          "kind": "task",
+          "baseUrl": "https://api.querit.ai",
+          "auth": "api_key",
+          "readme": {
+            "path": "plugins/tasks/querit/README.md",
+            "sha256": "83c9125cc422da16fe7e458dafd99ddd93081864807747abfc2e6ab3fe9b0b0b",
+            "translations": {
+              "zh-CN": {
+                "path": "plugins/tasks/querit/README.zh-CN.md",
+                "sha256": "a30f78a188878d05bb35b6e4ca560aa316751bff576c6b6e788aca8db48b83d2"
+              }
+            }
+          },
+          "changelog": {
+            "path": "plugins/tasks/querit/1.0.0/CHANGELOG.md",
+            "sha256": "c0668ef052e1f7b0fffd22c1ffec132dacc10a6c7b1cbbc25a5b8ce2f5bce78f"
+          }
+        }
+      ]
+    },
+    {
       "key": "request-filter",
       "name": "Request filter",
       "iconFile": {
