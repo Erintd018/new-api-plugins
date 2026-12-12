@@ -1,4 +1,4 @@
-name: Querit plugin validation
+name: Querit gateway billing test
 on:
   push:
     branches: [check/querit-index]
@@ -18,27 +18,91 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: QuantumNous/new-api
-          ref: main
+          ref: bc4b67acf39f49ddda6133d65a90c52cb93043f6
           path: new-api
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: new-api/go.mod
           cache: false
-      - name: Check committed index and verify reproducible generation
-        working-directory: new-api-plugins/tools/pluginindex
+      - name: Test Querit gateway settlement using SQLite and synthetic upstream responses
+        working-directory: new-api
         run: |
-          git -C ../../../new-api rev-parse HEAD
-          git rev-parse HEAD
-          echo '3282ec16aa92f32ebd049cf7308d0e4d9ad433b126be20a8c793eba186199d06  ../../index.json' | sha256sum -c -
-          go run . check ../..
-          go run . generate ../..
-          git diff --exit-code -- ../../index.json
-          go run . check ../..
-          go test ./...
-      - uses: actions/upload-artifact@v4
-        with:
-          name: querit-index
-          path: new-api-plugins/index.json
-          if-no-files-found: error
-          retention-days: 5
+          cat > controller/querit_gateway_test.go <<'GO'
+          package controller
+          import (
+           "testing"
+           "time"
+           "fmt"
+           "io"
+           "os"
+           "strings"
+           "net/http"
+           "net/http/httptest"
+           "sync/atomic"
+           "github.com/QuantumNous/new-api/common"
+           "github.com/QuantumNous/new-api/constant"
+           "github.com/QuantumNous/new-api/model"
+           "github.com/QuantumNous/new-api/middleware"
+           pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
+           "github.com/QuantumNous/new-api/relaykit/dto"
+           "github.com/QuantumNous/new-api/service"
+           "github.com/gin-gonic/gin"
+           "github.com/stretchr/testify/require"
+           "github.com/stretchr/testify/assert"
+          )
+          type queritTransport func(*http.Request)(*http.Response,error)
+          func (f queritTransport) RoundTrip(r *http.Request)(*http.Response,error){return f(r)}
+          func TestQueritGateway(t *testing.T){
+           gin.SetMode(gin.TestMode)
+           service.InitHttpClient()
+           db,dialect:=openTaskDialectDatabase(t,&model.User{},&model.Channel{},&model.Task{},&model.Log{},&model.Token{})
+           model.DB,model.LOG_DB=db,db
+           common.SetDatabaseTypes(dialect,dialect)
+           common.RedisEnabled,common.MemoryCacheEnabled,common.BatchUpdateEnabled,common.LogConsumeEnabled,common.DataExportEnabled=false,false,false,true,false
+           source,err:=os.ReadFile("../../new-api-plugins/plugins/tasks/querit/1.0.0/plugin.js");require.NoError(t,err)
+           _,err=pluginruntime.DefaultRegistry.Register(string(source),pluginruntime.Options{});require.NoError(t,err)
+           gen:=pluginruntime.DefaultRegistry.Generation()
+           withTieredBillingConfig(t,map[string]string{"querit-search":"tiered_expr","querit-contents":"tiered_expr"},map[string]string{"querit-search":`tier("search", u("units") * 0.02)`,"querit-contents":`tier("pages", u("units") * 0.01)`})
+           base:="https://api.querit.ai"
+           ch:=model.Channel{Type:constant.ChannelTypeTaskPlugin,Name:"test",Key:"fixture-only",BaseURL:&base,Status:common.ChannelStatusEnabled,Models:"querit-search,querit-contents",Group:"default"}
+           ch.SetSetting(dto.ChannelSettings{TaskPluginKey:"querit"});require.NoError(t,db.Create(&ch).Error)
+           for i,tc:=range []struct{name,op,states string; code,units int}{
+           {"search","search","S",200,1},{"empty","search","",200,1},{"allOK","contents","SSS",200,3},{"partial","contents","SFS",200,2},{"allFailed","contents","FFF",200,0},{"authError","search","",401,0},{"rateLimit","contents","SS",429,0},
+           }{t.Run(tc.name,func(t *testing.T){
+           initial:=int(20*common.QuotaPerUnit);id:=fmt.Sprintf("fixture%d",i)
+           user:=model.User{Username:id,Group:"default",AffCode:id,Quota:initial};require.NoError(t,db.Create(&user).Error)
+           token:=model.Token{UserId:user.Id,Key:id,Name:id,RemainQuota:initial};require.NoError(t,db.Create(&token).Error)
+           path:="/querit/v1/"+tc.op;name:="querit-"+tc.op
+           binding,ok:=gen.LookupDeclaredRoute("POST",path);require.True(t,ok)
+           price,n:=0.02,1
+           input:=map[string]any{"query":"agent"};results:=[]any{};states:=[]any{};urls:=[]string{}
+           for j,v:=range tc.states{url:=fmt.Sprintf("https://example.org/%d",j);urls=append(urls,url);status:="failed";if v=='S'{status="success";results=append(results,map[string]any{"url":url,"content":"test"})};states=append(states,map[string]any{"status":status})}
+           body:=map[string]any{"error_code":200,"results":map[string]any{"result":results},"cost":map[string]any{"total":1}}
+           if tc.op=="contents"{n=len(urls);price=0.01;input=map[string]any{"urls":urls};body["results"]=results;body["statuses"]=states}
+           payload,_:=common.Marshal(input);reply,_:=common.Marshal(body)
+           want:=common.QuotaRound(float64(tc.units)*price*common.QuotaPerUnit);estimate:=common.QuotaRound(float64(n)*price*common.QuotaPerUnit)
+           balances:=func()(int,int){var u model.User;var k model.Token;db.First(&u,user.Id);db.First(&k,token.Id);return initial-u.Quota,initial-k.RemainQuota}
+           var calls,pre,preToken atomic.Int64
+           mock:=queritTransport(func(req *http.Request)(*http.Response,error){
+           calls.Add(1);a,b:=balances();pre.Store(int64(a));preToken.Store(int64(b));assert.Equal(t,base+"/v1/"+tc.op,req.URL.String());assert.Equal(t,"Bearer fixture-only",req.Header.Get("Authorization"));raw,_:=io.ReadAll(req.Body);assert.JSONEq(t,string(payload),string(raw))
+           return &http.Response{StatusCode:tc.code,Status:http.StatusText(tc.code),Header:http.Header{"Content-Type":{"application/json"}},Body:io.NopCloser(strings.NewReader(string(reply))),Request:req},nil})
+           service.GetHttpClient().Transport=mock
+           router:=gin.New();router.POST(path,func(c *gin.Context){
+           c.Set(pluginruntime.ContextKeyPinnedRoute,pluginruntime.PinnedRoute{Generation:gen,Plugin:binding.Plugin,Route:binding.Route})
+           common.SetContextKey(c,constant.ContextKeyUserId,user.Id);common.SetContextKey(c,constant.ContextKeyTokenId,token.Id);common.SetContextKey(c,constant.ContextKeyTokenKey,token.Key)
+           common.SetContextKey(c,constant.ContextKeyUserGroup,"default");common.SetContextKey(c,constant.ContextKeyUsingGroup,"default");common.SetContextKey(c,constant.ContextKeyTokenGroup,"default");common.SetContextKey(c,constant.ContextKeyUserQuota,initial);c.Set("username",id);c.Set("group","default")
+           c.Next()},middleware.PrepareTaskPluginRoute(),func(c *gin.Context){
+           assert.Equal(t,name,c.GetString("resolved_task_model"));if e:=middleware.SetupContextForSelectedChannel(c,&ch,name);e!=nil{t.Error(e);c.Status(500);return}
+           info:=taskSubmissionRelayInfo(nil);info.UserId=user.Id;info.TokenId=token.Id;info.TokenKey=token.Key;info.UserGroup="default";info.UserQuota=initial;info.TokenGroup="default";info.OriginModelName=name;info.UserSetting.BillingPreference="wallet_only";info.PublicTaskID=model.GenerateTaskID();info.LockedChannel=&ch;info.Action=c.GetString("task_action")
+           out,e:=executeTaskSubmission(c,info);if e!=nil{t.Logf("gateway error %+v",e);respondTaskSubmissionError(c,e);return};presentTaskSubmission(c,out)})
+           server:=httptest.NewServer(router);defer server.Close();res,err:=server.Client().Post(server.URL+path,"application/json",strings.NewReader(string(payload)));require.NoError(t,err);defer res.Body.Close();data,_:=io.ReadAll(res.Body)
+           assert.Positive(t,calls.Load());if tc.code==200{assert.Equal(t,200,res.StatusCode,string(data));assert.Contains(t,string(data),"results");assert.NotContains(t,string(data),"cost")}else{assert.GreaterOrEqual(t,res.StatusCode,400)}
+           assert.Eventually(t,func()bool{a,b:=balances();return a==want&&b==want},3*time.Second,50*time.Millisecond)
+           a,b:=balances();t.Logf("BILLING %s HTTP=%d calls=%d estimated=%d reserved_user=%d reserved_token=%d expected=%d charged_user=%d charged_token=%d",tc.name,res.StatusCode,calls.Load(),estimate,pre.Load(),preToken.Load(),want,a,b)
+           if tc.code==200{var task model.Task;require.NoError(t,db.Where("user_id = ?",user.Id).First(&task).Error);assert.Equal(t,want,task.Quota);assert.Equal(t,"SUCCESS",string(task.Status));var logs []model.Log;require.NoError(t,db.Where("user_id = ?",user.Id).Find(&logs).Error);require.Len(t,logs,1);assert.Equal(t,want,logs[0].Quota)}
+           })}
+          }
+          GO
+          gofmt -w controller/querit_gateway_test.go
+          go test -timeout 5m -count=1 -v ./controller -run '^TestQueritGateway$'
