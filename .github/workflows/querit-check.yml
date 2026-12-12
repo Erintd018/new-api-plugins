@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 922658123b19a177cd5afe25ab76bb77c35ed04f
+          ref: 0706a60458a0ba9da21e452ea4c4d05212e7e131
           path: new-api-plugins
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -25,13 +25,15 @@ jobs:
         with:
           go-version-file: new-api/go.mod
           cache: false
-      - name: Generate index and compile plugins
+      - name: Check committed index and verify reproducible generation
         working-directory: new-api-plugins/tools/pluginindex
         run: |
           git -C ../../../new-api rev-parse HEAD
           git rev-parse HEAD
+          echo '3282ec16aa92f32ebd049cf7308d0e4d9ad433b126be20a8c793eba186199d06  ../../index.json' | sha256sum -c -
+          go run . check ../..
           go run . generate ../..
-          git diff -- ../../index.json
+          git diff --exit-code -- ../../index.json
           go run . check ../..
           go test ./...
       - uses: actions/upload-artifact@v4
