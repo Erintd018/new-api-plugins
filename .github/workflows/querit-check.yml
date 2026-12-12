@@ -25,11 +25,18 @@ jobs:
         with:
           go-version-file: new-api/go.mod
           cache: false
-      - name: Check candidate with the default Bearer authentication
+      - name: Check explicit Bearer normalization for Querit
         working-directory: new-api-plugins
         run: |
-          sed -i '/^  auth: "api_key",$/d' plugins/tasks/querit/1.0.0/plugin.js
-          echo '551816fb29c47525013a3b5e682cbca85f7bd0ee32a44afabaefc8e677555f05  plugins/tasks/querit/1.0.0/plugin.js' | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          f = Path('plugins/tasks/querit/1.0.0/plugin.js')
+          s = f.read_text()
+          s = s.replace('  if (!/^https:', "  const key = (ctx.authHeader || \"\").trim().replace(/^Bearer(?:\\s+|$)/i, \"\").trim();\n  if (!/^https:")
+          s = s.replace('|| !ctx.authHeader)', r'|| !key || /\s/.test(key))').replace('Authorization:ctx.authHeader', 'Authorization:"Bearer " + key')
+          f.write_text(s)
+          PY
+          echo '2d808e8f6fa2e59e0176ffe324b60854e8e803b6aa27a7d2fd8a9f84246c756e  plugins/tasks/querit/1.0.0/plugin.js' | sha256sum -c -
           cd tools/pluginindex
           go run . generate ../..
           go run . check ../..
