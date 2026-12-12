@@ -12,6 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 922658123b19a177cd5afe25ab76bb77c35ed04f
           path: new-api-plugins
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -28,7 +29,9 @@ jobs:
         working-directory: new-api-plugins/tools/pluginindex
         run: |
           git -C ../../../new-api rev-parse HEAD
+          git rev-parse HEAD
           go run . generate ../..
+          git diff -- ../../index.json
           go run . check ../..
           go test ./...
       - uses: actions/upload-artifact@v4
