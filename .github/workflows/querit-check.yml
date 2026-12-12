@@ -25,6 +25,23 @@ jobs:
         with:
           go-version-file: new-api/go.mod
           cache: false
+      - name: Check candidate with the default Bearer authentication
+        working-directory: new-api-plugins
+        run: |
+          sed -i '/^  auth: "api_key",$/d' plugins/tasks/querit/1.0.0/plugin.js
+          echo '551816fb29c47525013a3b5e682cbca85f7bd0ee32a44afabaefc8e677555f05  plugins/tasks/querit/1.0.0/plugin.js' | sha256sum -c -
+          cd tools/pluginindex
+          go run . generate ../..
+          go run . check ../..
+          go test ./...
+          git diff -- ../../index.json
+          sha256sum ../../index.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: querit-index
+          path: new-api-plugins/index.json
+          if-no-files-found: error
+          retention-days: 5
       - name: Test Querit gateway settlement using SQLite and synthetic upstream responses
         working-directory: new-api
         run: |
