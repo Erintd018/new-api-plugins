@@ -3970,11 +3970,11 @@
           "auth": "api_key",
           "readme": {
             "path": "plugins/tasks/querit/README.md",
-            "sha256": "83c9125cc422da16fe7e458dafd99ddd93081864807747abfc2e6ab3fe9b0b0b",
+            "sha256": "079d28cb58f07e80f1fa8e0195af3542abd6cecffc24ceae16b1498603e292ba",
             "translations": {
               "zh-CN": {
                 "path": "plugins/tasks/querit/README.zh-CN.md",
-                "sha256": "a30f78a188878d05bb35b6e4ca560aa316751bff576c6b6e788aca8db48b83d2"
+                "sha256": "2d3d67cd110ff18adf723c1101658d1512dc68f2be05824f65a6857f7597e0de"
               }
             }
           },
