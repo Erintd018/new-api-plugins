@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 0706a60458a0ba9da21e452ea4c4d05212e7e131
+          ref: 522e19503a48fb65cce28932c0047e2fc414a5ef
           path: new-api-plugins
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -25,30 +25,17 @@ jobs:
         with:
           go-version-file: new-api/go.mod
           cache: false
-      - name: Check explicit Bearer normalization for Querit
+      - name: Verify committed plugin and marketplace index
         working-directory: new-api-plugins
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          f = Path('plugins/tasks/querit/1.0.0/plugin.js')
-          s = f.read_text()
-          s = s.replace('  if (!/^https:', "  const key = (ctx.authHeader || \"\").trim().replace(/^Bearer(?:\\s+|$)/i, \"\").trim();\n  if (!/^https:")
-          s = s.replace('|| !ctx.authHeader)', r'|| !key || /\s/.test(key))').replace('Authorization:ctx.authHeader', 'Authorization:"Bearer " + key')
-          f.write_text(s)
-          PY
+          git rev-parse HEAD
           echo '2d808e8f6fa2e59e0176ffe324b60854e8e803b6aa27a7d2fd8a9f84246c756e  plugins/tasks/querit/1.0.0/plugin.js' | sha256sum -c -
+          echo '2be3d1b65c3027f67610121cc39b11f5d5a7879af5bfad7dcb3e21897d5bde51  index.json' | sha256sum -c -
           cd tools/pluginindex
-          go run . generate ../..
           go run . check ../..
+          go run . generate ../..
+          git diff --exit-code -- ../../index.json
           go test ./...
-          git diff -- ../../index.json
-          sha256sum ../../index.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: querit-index
-          path: new-api-plugins/index.json
-          if-no-files-found: error
-          retention-days: 5
       - name: Test Querit gateway settlement using SQLite and synthetic upstream responses
         working-directory: new-api
         run: |
